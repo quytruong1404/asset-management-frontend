@@ -41,7 +41,7 @@ class StorageManager {
 }
 
 export const api = {
-  // Check live connection
+  // Check health
   async checkHealth(): Promise<boolean> {
     try {
       const res = await fetch(`${BASE_URL}/categories`, {
@@ -64,7 +64,10 @@ export const api = {
     return BASE_URL;
   },
 
-  // 1. Devices
+  // ==========================================
+  // MODULE 1: QUẢN LÝ THIẾT BỊ (CRUD)
+  // Phụ trách: Trương Đàm Công Quý
+  // ==========================================
   async getDevices(): Promise<Device[]> {
     try {
       const res = await fetch(`${BASE_URL}/devices`, {
@@ -109,23 +112,38 @@ export const api = {
     return newDevice;
   },
 
-  async updateDeviceStatus(id: number, status: Device['status']): Promise<void> {
+  async updateDevice(id: number, device: Partial<Device>): Promise<void> {
     try {
-      await fetch(`${BASE_URL}/devices/${id}/status?status=${status}`, { method: 'PATCH' });
+      await fetch(`${BASE_URL}/devices/${id}?categoryId=${device.categoryId || 1}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(device),
+      });
       isBackendLive = true;
     } catch {
       isBackendLive = false;
     }
 
     const devices = StorageManager.getDevices();
-    const target = devices.find(d => d.id === id);
-    if (target) {
-      target.status = status;
+    const index = devices.findIndex(d => d.id === id);
+    if (index !== -1) {
+      devices[index] = { ...devices[index], ...device };
       StorageManager.saveDevices(devices);
     }
   },
 
-  // 2. Categories
+  async deleteDevice(id: number): Promise<void> {
+    try {
+      await fetch(`${BASE_URL}/devices/${id}`, { method: 'DELETE' });
+      isBackendLive = true;
+    } catch {
+      isBackendLive = false;
+    }
+
+    const devices = StorageManager.getDevices().filter(d => d.id !== id);
+    StorageManager.saveDevices(devices);
+  },
+
   async getCategories(): Promise<Category[]> {
     try {
       const res = await fetch(`${BASE_URL}/categories`, {
@@ -142,7 +160,10 @@ export const api = {
     return INITIAL_CATEGORIES;
   },
 
-  // 3. Borrow Requests
+  // ==========================================
+  // MODULE 2: QUẢN LÝ MƯỢN TRẢ (CRUD & STATUS)
+  // Phụ trách: Thành viên 2
+  // ==========================================
   async getRequests(): Promise<BorrowRequest[]> {
     try {
       const res = await fetch(`${BASE_URL}/borrow-requests`, {
@@ -187,8 +208,8 @@ export const api = {
 
     const devices = StorageManager.getDevices();
     const requests = StorageManager.getRequests();
-
     const selectedDevices = devices.filter(d => dto.deviceIds.includes(d.id));
+
     const newRequest: BorrowRequest = {
       id: Date.now(),
       code: `REQ-2024-${Math.floor(100 + Math.random() * 900)}`,
@@ -205,7 +226,7 @@ export const api = {
         deviceId: d.id,
         deviceName: d.name,
         deviceCode: d.code,
-        conditionBefore: 'Hoạt động bình thường tại thời điểm mượn',
+        conditionBefore: 'Hoạt động tốt khi bàn giao',
       })),
     };
 
@@ -214,12 +235,16 @@ export const api = {
     return newRequest;
   },
 
-  async approveRequest(requestId: number, approved: boolean, note: string): Promise<void> {
+  async approveRequest(requestId: number, approved: boolean): Promise<void> {
     try {
       await fetch(`${BASE_URL}/borrow-requests/${requestId}/approval`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminId: 1, approved, adminNote: note }),
+        body: JSON.stringify({
+          adminId: 1,
+          approved,
+          adminNote: approved ? 'Đã duyệt cấp thiết bị' : 'Từ chối cấp thiết bị',
+        }),
       });
       isBackendLive = true;
     } catch {
@@ -230,8 +255,7 @@ export const api = {
     const req = requests.find(r => r.id === requestId);
     if (req) {
       req.status = approved ? 'APPROVED' : 'REJECTED';
-      req.adminNote = note;
-      req.approvedByName = 'Quản Trị Viên (Admin)';
+      req.adminNote = approved ? 'Đã duyệt' : 'Từ chối';
       StorageManager.saveRequests(requests);
 
       if (approved) {
@@ -245,7 +269,7 @@ export const api = {
     }
   },
 
-  async confirmReturn(requestId: number, note: string, condition: string): Promise<void> {
+  async confirmReturn(requestId: number): Promise<void> {
     try {
       await fetch(`${BASE_URL}/borrow-requests/${requestId}/return`, {
         method: 'POST',
@@ -253,7 +277,7 @@ export const api = {
         body: JSON.stringify({
           adminId: 1,
           actualReturnDate: new Date().toISOString().split('T')[0],
-          adminNote: note,
+          adminNote: 'Đã nhận lại đủ thiết bị, tình trạng bình thường',
         }),
       });
       isBackendLive = true;
@@ -266,26 +290,27 @@ export const api = {
     if (req) {
       req.status = 'RETURNED';
       req.actualReturnDate = new Date().toISOString().split('T')[0];
-      req.adminNote = (req.adminNote ? req.adminNote + ' | ' : '') + 'Ghi chú trả: ' + note;
-      req.items.forEach(item => {
-        item.conditionAfter = condition;
-      });
+      req.adminNote = 'Đã hoàn trả vào kho';
       StorageManager.saveRequests(requests);
 
       const devices = StorageManager.getDevices();
       req.items.forEach(item => {
         const dev = devices.find(d => d.id === item.deviceId);
-        if (dev) {
-          if (condition.includes('hỏng') || condition.includes('vỡ')) {
-            dev.status = 'BROKEN';
-          } else if (condition.includes('bảo trì') || condition.includes('lỗi')) {
-            dev.status = 'MAINTENANCE';
-          } else {
-            dev.status = 'AVAILABLE';
-          }
-        }
+        if (dev) dev.status = 'AVAILABLE';
       });
       StorageManager.saveDevices(devices);
     }
+  },
+
+  async deleteRequest(requestId: number): Promise<void> {
+    try {
+      await fetch(`${BASE_URL}/borrow-requests/${requestId}`, { method: 'DELETE' });
+      isBackendLive = true;
+    } catch {
+      isBackendLive = false;
+    }
+
+    const requests = StorageManager.getRequests().filter(r => r.id !== requestId);
+    StorageManager.saveRequests(requests);
   },
 };

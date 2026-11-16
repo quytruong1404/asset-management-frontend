@@ -3,342 +3,295 @@
 import React, { useEffect, useState } from 'react';
 import Header from '@/components/Header';
 import { api } from '@/services/api';
-import { Device, BorrowRequest } from '@/services/mockData';
-import { Laptop, CheckCircle2, Clock, AlertTriangle, ArrowUpRight, Plus, ShieldCheck, Calendar, UserCheck } from 'lucide-react';
-import Link from 'next/link';
+import { Device, Category, DeviceStatus } from '@/services/mockData';
+import { Search, Plus, Edit, Trash2, X, Laptop, CheckCircle2, Clock, AlertTriangle, XCircle } from 'lucide-react';
 
-export default function DashboardPage() {
+export default function DevicesPage() {
   const [devices, setDevices] = useState<Device[]>([]);
-  const [requests, setRequests] = useState<BorrowRequest[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<number | 'ALL'>('ALL');
+  const [selectedStatus, setSelectedStatus] = useState<DeviceStatus | 'ALL'>('ALL');
+
+  // Modal State
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingDevice, setEditingDevice] = useState<Device | null>(null);
+
+  // Form State
+  const [formData, setFormData] = useState({
+    code: '',
+    name: '',
+    categoryId: 1,
+    serialNumber: '',
+    brand: '',
+    specifications: '',
+    status: 'AVAILABLE' as DeviceStatus,
+    location: 'Kho thiết bị Tầng 2',
+    imageUrl: 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=500',
+    purchaseDate: '2024-05-01',
+  });
+
+  const loadData = async () => {
+    setLoading(true);
+    const [devs, cats] = await Promise.all([api.getDevices(), api.getCategories()]);
+    setDevices(devs);
+    setCategories(cats);
+    setLoading(false);
+  };
 
   useEffect(() => {
-    async function loadData() {
-      const [devList, reqList] = await Promise.all([
-        api.getDevices(),
-        api.getRequests()
-      ]);
-      setDevices(devList);
-      setRequests(reqList);
-      setLoading(false);
-    }
     loadData();
   }, []);
 
-  const totalDevices = devices.length;
-  const availableDevices = devices.filter(d => d.status === 'AVAILABLE').length;
-  const borrowedDevices = devices.filter(d => d.status === 'BORROWED').length;
-  const maintenanceDevices = devices.filter(d => d.status === 'MAINTENANCE' || d.status === 'BROKEN').length;
-  const pendingRequests = requests.filter(r => r.status === 'PENDING').length;
+  const openAddModal = () => {
+    setEditingDevice(null);
+    setFormData({
+      code: `DEV-TB-${Math.floor(100 + Math.random() * 900)}`,
+      name: '',
+      categoryId: 1,
+      serialNumber: `SN-${Math.floor(1000 + Math.random() * 9000)}`,
+      brand: '',
+      specifications: '',
+      status: 'AVAILABLE',
+      location: 'Kho thiết bị Tầng 2',
+      imageUrl: 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=500',
+      purchaseDate: '2024-05-01',
+    });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (dev: Device) => {
+    setEditingDevice(dev);
+    setFormData({
+      code: dev.code,
+      name: dev.name,
+      categoryId: dev.categoryId,
+      serialNumber: dev.serialNumber,
+      brand: dev.brand,
+      specifications: dev.specifications,
+      status: dev.status,
+      location: dev.location,
+      imageUrl: dev.imageUrl,
+      purchaseDate: dev.purchaseDate,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.name.trim() || !formData.code.trim()) {
+      alert('Vui lòng nhập mã và tên thiết bị!');
+      return;
+    }
+
+    if (editingDevice) {
+      await api.updateDevice(editingDevice.id, formData);
+    } else {
+      const cat = categories.find(c => c.id === Number(formData.categoryId));
+      await api.addDevice({
+        ...formData,
+        categoryId: Number(formData.categoryId),
+        categoryName: cat?.name || 'Khác',
+      });
+    }
+
+    setModalOpen(false);
+    await loadData();
+  };
+
+  const handleDelete = async (id: number, name: string) => {
+    if (confirm(`Bạn có chắc muốn xóa thiết bị: "${name}" không?`)) {
+      await api.deleteDevice(id);
+      await loadData();
+    }
+  };
+
+  const filteredDevices = devices.filter(dev => {
+    const matchSearch =
+      dev.name.toLowerCase().includes(search.toLowerCase()) ||
+      dev.code.toLowerCase().includes(search.toLowerCase()) ||
+      dev.brand.toLowerCase().includes(search.toLowerCase());
+    const matchCategory = selectedCategory === 'ALL' || dev.categoryId === selectedCategory;
+    const matchStatus = selectedStatus === 'ALL' || dev.status === selectedStatus;
+    return matchSearch && matchCategory && matchStatus;
+  });
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
       <Header
-        title="Bảng Điều Khiển Tổng Quan (Dashboard)"
-        subtitle="Theo dõi chỉ số thiết bị nội bộ, duyệt phiếu mượn và tỷ lệ sử dụng tài sản công ty"
+        title="Module 1: Quản Lý Danh Mục & Thiết Bị (CRUD)"
+        subtitle="Chức năng do Thành viên 1 (Trương Đàm Công Quý) phụ trách"
       />
 
       <main className="flex-1 overflow-y-auto p-8 space-y-6">
-        {/* Top Metric Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-          {/* Card 1: Tổng thiết bị */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tổng Thiết Bị</span>
-              <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
-                <Laptop className="w-5 h-5" />
-              </div>
+        {/* KPI Counts Bar */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Tổng Thiết Bị</p>
+              <p className="text-xl font-bold text-slate-800">{devices.length}</p>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-slate-800">{loading ? '...' : totalDevices}</span>
-              <span className="text-xs text-slate-500">100% tài sản</span>
-            </div>
-            <div className="mt-3 w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-blue-500 h-1.5 rounded-full w-full"></div>
+            <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
+              <Laptop className="w-5 h-5" />
             </div>
           </div>
 
-          {/* Card 2: Sẵn sàng mượn */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Sẵn Sàng</span>
-              <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Sẵn Sàng Mượn</p>
+              <p className="text-xl font-bold text-emerald-600">
+                {devices.filter(d => d.status === 'AVAILABLE').length}
+              </p>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-emerald-600">{loading ? '...' : availableDevices}</span>
-              <span className="text-xs text-emerald-600 font-medium">Trong kho</span>
-            </div>
-            <div className="mt-3 w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-emerald-500 h-1.5 rounded-full"
-                style={{ width: `${totalDevices > 0 ? (availableDevices / totalDevices) * 100 : 0}%` }}
-              ></div>
+            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-lg">
+              <CheckCircle2 className="w-5 h-5" />
             </div>
           </div>
 
-          {/* Card 3: Đang được mượn */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Đang Cho Mượn</span>
-              <div className="p-2 bg-amber-50 text-amber-600 rounded-lg">
-                <Clock className="w-5 h-5" />
-              </div>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Đang Cho Mượn</p>
+              <p className="text-xl font-bold text-amber-600">
+                {devices.filter(d => d.status === 'BORROWED').length}
+              </p>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-amber-600">{loading ? '...' : borrowedDevices}</span>
-              <span className="text-xs text-amber-600 font-medium">Đang sử dụng</span>
-            </div>
-            <div className="mt-3 w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-amber-500 h-1.5 rounded-full"
-                style={{ width: `${totalDevices > 0 ? (borrowedDevices / totalDevices) * 100 : 0}%` }}
-              ></div>
+            <div className="p-2.5 bg-amber-50 text-amber-600 rounded-lg">
+              <Clock className="w-5 h-5" />
             </div>
           </div>
 
-          {/* Card 4: Bảo trì / Hỏng */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Bảo Trì / Hỏng</span>
-              <div className="p-2 bg-rose-50 text-rose-600 rounded-lg">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Bảo Trì / Hỏng</p>
+              <p className="text-xl font-bold text-rose-600">
+                {devices.filter(d => d.status === 'MAINTENANCE' || d.status === 'BROKEN').length}
+              </p>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-rose-600">{loading ? '...' : maintenanceDevices}</span>
-              <span className="text-xs text-rose-500">Cần xử lý</span>
-            </div>
-            <div className="mt-3 w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-rose-500 h-1.5 rounded-full"
-                style={{ width: `${totalDevices > 0 ? (maintenanceDevices / totalDevices) * 100 : 0}%` }}
-              ></div>
-            </div>
-          </div>
-
-          {/* Card 5: Chờ duyệt */}
-          <div className="bg-white p-5 rounded-xl border border-purple-200 bg-gradient-to-br from-purple-50/50 to-white shadow-sm hover:shadow-md transition">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-purple-700 uppercase tracking-wider">Phiếu Chờ Duyệt</span>
-              <div className="p-2 bg-purple-100 text-purple-700 rounded-lg animate-pulse">
-                <UserCheck className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-purple-700">{loading ? '...' : pendingRequests}</span>
-              <Link href="/admin/requests" className="text-xs text-purple-700 font-semibold hover:underline flex items-center">
-                Duyệt ngay <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
-              </Link>
-            </div>
-            <div className="mt-3 w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-              <div className="bg-purple-600 h-1.5 rounded-full w-2/3"></div>
+            <div className="p-2.5 bg-rose-50 text-rose-600 rounded-lg">
+              <AlertTriangle className="w-5 h-5" />
             </div>
           </div>
         </div>
 
-        {/* Action Banner */}
-        <div className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl p-6 text-white shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center space-x-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-semibold border border-emerald-500/30">
-                Phiên bản 1.0 Live
-              </span>
-              <h3 className="text-lg font-bold">Hệ thống Quản lý Thiết bị Doanh nghiệp</h3>
-            </div>
-            <p className="text-xs text-slate-300 max-w-2xl">
-              Hỗ trợ quản lý danh mục thiết bị, nhân viên tạo phiếu mượn online, Admin xét duyệt phiếu và xác nhận tình trạng khi hoàn trả.
-            </p>
+        {/* Filter and Add Button */}
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          {/* Search Box */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Tìm theo mã máy, tên thiết bị, thương hiệu..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
           </div>
 
-          <div className="flex items-center space-x-3 shrink-0">
-            <Link
-              href="/borrow"
-              className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 shadow-lg shadow-emerald-500/20 transition"
+          {/* Filters */}
+          <div className="flex items-center space-x-3">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+              className="text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="ALL">Tất cả danh mục</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value as DeviceStatus | 'ALL')}
+              className="text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="ALL">Tất cả trạng thái</option>
+              <option value="AVAILABLE">Sẵn sàng</option>
+              <option value="BORROWED">Đang mượn</option>
+              <option value="MAINTENANCE">Bảo trì</option>
+              <option value="BROKEN">Hỏng hóc</option>
+            </select>
+
+            <button
+              onClick={openAddModal}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center space-x-1.5 shadow-sm transition shrink-0"
             >
               <Plus className="w-4 h-4" />
-              <span>Tạo Yêu Cầu Mượn</span>
-            </Link>
-            <Link
-              href="/admin/requests"
-              className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-semibold flex items-center space-x-2 transition"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Admin Duyệt Phiếu ({pendingRequests})</span>
-            </Link>
+              <span>Thêm Thiết Bị</span>
+            </button>
           </div>
         </div>
 
-        {/* Charts & Status Breakdown Section */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Monthly Borrow Trends Chart */}
-          <div className="lg:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h4 className="font-bold text-slate-800 text-sm">Xu Hướng Mượn Thiết Bị Theo Tháng</h4>
-                <p className="text-xs text-slate-500">Số lượng phiếu mượn qua các tháng gần đây</p>
-              </div>
-              <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">Năm 2024</span>
-            </div>
-
-            <div className="h-48 flex items-end justify-between gap-4 pt-6 px-4">
-              {[
-                { month: 'Tháng 1', count: 12, height: '40%' },
-                { month: 'Tháng 2', count: 18, height: '55%' },
-                { month: 'Tháng 3', count: 26, height: '80%' },
-                { month: 'Tháng 4', count: 22, height: '70%' },
-                { month: 'Tháng 5', count: 31, height: '95%' },
-                { month: 'Tháng 6', count: 28, height: '85%' },
-              ].map((item, idx) => (
-                <div key={idx} className="flex-1 flex flex-col items-center gap-2 group">
-                  <span className="text-[11px] font-semibold text-slate-600 opacity-0 group-hover:opacity-100 transition">
-                    {item.count} phiếu
-                  </span>
-                  <div className="w-full bg-slate-100 rounded-t-lg relative flex items-end h-32 overflow-hidden">
-                    <div
-                      className="w-full bg-gradient-to-t from-emerald-600 to-teal-400 rounded-t-lg transition-all duration-500 group-hover:from-emerald-500 group-hover:to-teal-300"
-                      style={{ height: item.height }}
-                    ></div>
-                  </div>
-                  <span className="text-xs text-slate-500 font-medium">{item.month}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Device Status Breakdown */}
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-            <h4 className="font-bold text-slate-800 text-sm mb-1">Cơ Cấu Trạng Thái Thiết Bị</h4>
-            <p className="text-xs text-slate-500 mb-6">Tỷ lệ phân bổ trạng thái trên toàn hệ thống</p>
-
-            <div className="space-y-4">
-              <div>
-                <div className="flex justify-between text-xs mb-1.5 font-medium">
-                  <span className="text-slate-600 flex items-center">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 mr-2"></span> Sẵn sàng trong kho
-                  </span>
-                  <span className="text-slate-800 font-bold">{availableDevices} máy</span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div
-                    className="bg-emerald-500 h-2 rounded-full"
-                    style={{ width: `${totalDevices > 0 ? (availableDevices / totalDevices) * 100 : 0}%` }}
-                  ></div>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs mb-1.5 font-medium">
-                  <span className="text-slate-600 flex items-center">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 mr-2"></span> Đang cho nhân viên mượn
-                  </span>
-                  <span className="text-slate-800 font-bold">{borrowedDevices} máy</span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div
-                    className="bg-amber-500 h-2 rounded-full"
-                    style={{ width: `${totalDevices > 0 ? (borrowedDevices / totalDevices) * 100 : 0}%` }}
-                  ></div>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs mb-1.5 font-medium">
-                  <span className="text-slate-600 flex items-center">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500 mr-2"></span> Đang bảo trì kỹ thuật
-                  </span>
-                  <span className="text-slate-800 font-bold">{devices.filter(d => d.status === 'MAINTENANCE').length} máy</span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div className="bg-blue-500 h-2 rounded-full" style={{ width: '15%' }}></div>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs mb-1.5 font-medium">
-                  <span className="text-slate-600 flex items-center">
-                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 mr-2"></span> Hỏng hóc / Chờ thanh lý
-                  </span>
-                  <span className="text-slate-800 font-bold">{devices.filter(d => d.status === 'BROKEN').length} máy</span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2">
-                  <div className="bg-rose-500 h-2 rounded-full" style={{ width: '10%' }}></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Recent Requests Table */}
+        {/* Devices Table */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-            <div>
-              <h4 className="font-bold text-slate-800 text-sm">Phiếu Yêu Cầu Mượn Gần Đây</h4>
-              <p className="text-xs text-slate-500">Các yêu cầu mới nhất từ nhân viên các phòng ban</p>
-            </div>
-            <Link
-              href="/admin/requests"
-              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center"
-            >
-              Xem tất cả <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
-            </Link>
-          </div>
-
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200">
+              <thead className="bg-slate-50 text-slate-600 uppercase font-semibold border-b border-slate-200">
                 <tr>
-                  <th className="px-5 py-3.5">Mã Phiếu</th>
-                  <th className="px-5 py-3.5">Người Mượn</th>
-                  <th className="px-5 py-3.5">Phòng Ban</th>
-                  <th className="px-5 py-3.5">Thiết Bị Mượn</th>
-                  <th className="px-5 py-3.5">Thời Gian Mượn</th>
+                  <th className="px-5 py-3.5">Mã Máy</th>
+                  <th className="px-5 py-3.5">Tên Thiết Bị</th>
+                  <th className="px-5 py-3.5">Danh Mục</th>
+                  <th className="px-5 py-3.5">Thương Hiệu</th>
+                  <th className="px-5 py-3.5">Vị Trí Lưu Kho</th>
                   <th className="px-5 py-3.5">Trạng Thái</th>
+                  <th className="px-5 py-3.5 text-center">Thao Tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {requests.slice(0, 5).map((req) => (
-                  <tr key={req.id} className="hover:bg-slate-50/70 transition">
-                    <td className="px-5 py-3 font-semibold text-slate-900">{req.code}</td>
-                    <td className="px-5 py-3 font-medium">{req.userName}</td>
-                    <td className="px-5 py-3 text-slate-500">{req.department}</td>
+                {filteredDevices.map((dev) => (
+                  <tr key={dev.id} className="hover:bg-slate-50/70 transition">
+                    <td className="px-5 py-3 font-mono font-bold text-slate-900">{dev.code}</td>
                     <td className="px-5 py-3">
-                      <div className="space-y-0.5">
-                        {req.items.map((it) => (
-                          <span key={it.id} className="inline-block px-2 py-0.5 bg-slate-100 rounded text-[11px] mr-1 text-slate-800">
-                            {it.deviceName}
-                          </span>
-                        ))}
+                      <div>
+                        <span className="font-bold text-slate-800">{dev.name}</span>
+                        <p className="text-[11px] text-slate-400 truncate max-w-xs">{dev.specifications}</p>
                       </div>
                     </td>
-                    <td className="px-5 py-3 text-slate-500">
-                      <span className="flex items-center">
-                        <Calendar className="w-3.5 h-3.5 mr-1 text-slate-400" />
-                        {req.borrowDate} → {req.expectedReturnDate}
-                      </span>
+                    <td className="px-5 py-3 text-slate-600 font-medium">
+                      {dev.categoryName || categories.find(c => c.id === dev.categoryId)?.name || 'Khác'}
                     </td>
+                    <td className="px-5 py-3 text-slate-600">{dev.brand}</td>
+                    <td className="px-5 py-3 text-slate-500">{dev.location}</td>
                     <td className="px-5 py-3">
-                      {req.status === 'PENDING' && (
-                        <span className="px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200 font-semibold text-[11px]">
-                          Chờ Duyệt
+                      {dev.status === 'AVAILABLE' && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[11px]">
+                          Sẵn Sàng
                         </span>
                       )}
-                      {req.status === 'APPROVED' && (
-                        <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold text-[11px]">
+                      {dev.status === 'BORROWED' && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold text-[11px]">
                           Đang Mượn
                         </span>
                       )}
-                      {req.status === 'RETURNED' && (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[11px]">
-                          Đã Hoàn Trả
+                      {dev.status === 'MAINTENANCE' && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[11px]">
+                          Bảo Trì
                         </span>
                       )}
-                      {req.status === 'REJECTED' && (
-                        <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold text-[11px]">
-                          Bị Từ Chối
+                      {dev.status === 'BROKEN' && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold text-[11px]">
+                          Hỏng Hóc
                         </span>
                       )}
+                    </td>
+                    <td className="px-5 py-3 text-center">
+                      <div className="flex items-center justify-center space-x-2">
+                        <button
+                          onClick={() => openEditModal(dev)}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                          title="Sửa thông tin"
+                        >
+                          <Edit className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(dev.id, dev.name)}
+                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                          title="Xóa thiết bị"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -347,6 +300,135 @@ export default function DashboardPage() {
           </div>
         </div>
       </main>
+
+      {/* Add / Edit Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+              <h3 className="font-bold text-base text-slate-800">
+                {editingDevice ? 'Chỉnh Sửa Thông Tin Thiết Bị' : 'Thêm Mới Thiết Bị Vào Kho'}
+              </h3>
+              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Mã Thiết Bị (*)</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.code}
+                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Danh Mục (*)</label>
+                  <select
+                    value={formData.categoryId}
+                    onChange={(e) => setFormData({ ...formData, categoryId: Number(e.target.value) })}
+                    className="w-full border border-slate-300 rounded-lg p-2 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tên Thiết Bị (*)</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="VD: Laptop Dell XPS 15 9530"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Thương Hiệu</label>
+                  <input
+                    type="text"
+                    placeholder="VD: Dell, Apple, Lenovo"
+                    value={formData.brand}
+                    onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Số Serial</label>
+                  <input
+                    type="text"
+                    value={formData.serialNumber}
+                    onChange={(e) => setFormData({ ...formData, serialNumber: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Thông Số Kỹ Thuật</label>
+                <textarea
+                  rows={2}
+                  placeholder="VD: Core i7, 32GB RAM, 1TB SSD..."
+                  value={formData.specifications}
+                  onChange={(e) => setFormData({ ...formData, specifications: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Vị Trí Lưu Kho</label>
+                  <input
+                    type="text"
+                    value={formData.location}
+                    onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Trạng Thái</label>
+                  <select
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value as DeviceStatus })}
+                    className="w-full border border-slate-300 rounded-lg p-2 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    <option value="AVAILABLE">Sẵn sàng (Available)</option>
+                    <option value="BORROWED">Đang mượn (Borrowed)</option>
+                    <option value="MAINTENANCE">Bảo trì (Maintenance)</option>
+                    <option value="BROKEN">Hỏng hóc (Broken)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end space-x-3">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 font-medium"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-md shadow-emerald-600/20"
+                >
+                  {editingDevice ? 'Lưu Cập Nhật' : 'Thêm Thiết Bị'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
