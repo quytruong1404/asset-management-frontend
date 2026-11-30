@@ -2,7 +2,7 @@
 
 import { useEffect, useState  } from "react";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://asset-management-backend-12ew.onrender.com";
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://asset-management-backend-l2ew.onrender.com";
 
 interface Device{
   id: number;
